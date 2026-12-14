@@ -11,6 +11,7 @@ import {
   normalizeRoomCode,
   verifyRoomPasscode,
 } from "@/lib/room-store";
+import { verifyAccessCode } from "@/lib/auth-store";
 
 /**
  * GET /api/room?code=xxx&uid=123&sinceMsgId=0&sinceCmdId=0
@@ -102,6 +103,13 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || "");
 
     if (action === "create") {
+      const authCheck = verifyAccessCode(body.authCode);
+      if (!authCheck.ok) {
+        return NextResponse.json(
+          { error: authCheck.error, code: "INVALID_AUTH_CODE" },
+          { status: 403 }
+        );
+      }
       const room = createRoom(body.title);
       return NextResponse.json({
         code: room.code,

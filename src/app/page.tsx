@@ -13,7 +13,10 @@ import {
   Users,
   ShieldCheck,
   Sparkles,
+  KeyRound,
+  Settings,
 } from "lucide-react";
+import Link from "next/link";
 
 export default function HomePage() {
   const router = useRouter();
@@ -21,6 +24,7 @@ export default function HomePage() {
   const [nickname, setNickname] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [meetingTitle, setMeetingTitle] = useState("");
+  const [authCode, setAuthCode] = useState("");
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -29,6 +33,8 @@ export default function HomePage() {
   useEffect(() => {
     const savedName = localStorage.getItem("team_meet_nickname");
     if (savedName) setNickname(savedName);
+    const savedAuthCode = localStorage.getItem("team_meet_auth_code");
+    if (savedAuthCode) setAuthCode(savedAuthCode);
   }, []);
 
   const persistPrefs = (
@@ -52,6 +58,11 @@ export default function HomePage() {
   const handleCreateMeeting = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    const cleanAuthCode = authCode.trim();
+    if (!cleanAuthCode) {
+      setError("请输入发起会议授权码（请联系管理员获取）");
+      return;
+    }
     const name = nickname.trim() || "主持人";
     setCreating(true);
     try {
@@ -61,6 +72,7 @@ export default function HomePage() {
         body: JSON.stringify({
           action: "create",
           title: meetingTitle.trim() || `${name}的快速会议`,
+          authCode: cleanAuthCode,
         }),
       });
       const data = await res.json();
@@ -68,6 +80,7 @@ export default function HomePage() {
         setError(data.error || "创建会议失败");
         return;
       }
+      localStorage.setItem("team_meet_auth_code", cleanAuthCode);
       persistPrefs(name, { autoJoin: true, passcode: data.passcode });
       router.push(`/room/${data.code}`);
     } catch {
@@ -117,10 +130,17 @@ export default function HomePage() {
             <MonitorUp className="w-4 h-4 text-blue-400" />
             免安装浏览器直连
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="hidden md:flex items-center gap-1.5">
             <Users className="w-4 h-4 text-violet-400" />
             支持 10+ 人同屏
           </span>
+          <Link
+            href="/admin"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white transition"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span>授权管理</span>
+          </Link>
         </div>
       </header>
 
@@ -215,7 +235,21 @@ export default function HomePage() {
                 onChange={(e) => setMeetingTitle(e.target.value)}
                 placeholder="例如：本周需求评审会"
                 maxLength={40}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0f131a] border border-white/10 text-white placeholder-gray-500 text-sm focus:outline-none focus:border-blue-500 transition mb-5"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0f131a] border border-white/10 text-white placeholder-gray-500 text-sm focus:outline-none focus:border-blue-500 transition mb-3.5"
+              />
+
+              <label className="flex items-center gap-1.5 text-xs text-amber-300 mb-1.5">
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>发起授权码（必填）</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={authCode}
+                onChange={(e) => setAuthCode(e.target.value)}
+                placeholder="请输入管理员发放的授权码"
+                maxLength={32}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0f131a] border border-amber-500/35 text-white placeholder-gray-500 text-sm font-mono uppercase focus:outline-none focus:border-amber-400 transition mb-5"
               />
             </div>
 
