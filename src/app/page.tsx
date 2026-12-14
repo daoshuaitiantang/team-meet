@@ -26,7 +26,7 @@ export default function HomePage() {
   const [meetingTitle, setMeetingTitle] = useState("");
   const [authCode, setAuthCode] = useState("");
   const [micOn, setMicOn] = useState(true);
-  const [camOn, setCamOn] = useState(true);
+  const [camOn, setCamOn] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
 

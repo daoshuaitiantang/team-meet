@@ -105,9 +105,9 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
   const [errorMsg, setErrorMsg] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
-  // 音视频开关
+  // 音视频开关（默认开麦、关闭摄像头以节省流量并保护隐私）
   const [micOn, setMicOn] = useState(true);
-  const [camOn, setCamOn] = useState(true);
+  const [camOn, setCamOn] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [showLocalScreenPreview, setShowLocalScreenPreview] = useState(false);
 
