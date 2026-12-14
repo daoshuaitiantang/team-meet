@@ -109,9 +109,11 @@ export default function HomePage() {
       {/* 顶部导航 */}
       <header className="w-full border-b border-white/10 px-6 py-4 flex items-center justify-between max-w-6xl mx-auto">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/30">
-            <Video className="w-5 h-5 text-white" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="轻会 TeamMeet Logo"
+            className="w-10 h-10 rounded-xl object-cover shadow-lg shadow-blue-600/25 ring-1 ring-white/10"
+          />
           <div>
             <span className="font-semibold text-lg tracking-tight text-white">
               轻会 TeamMeet

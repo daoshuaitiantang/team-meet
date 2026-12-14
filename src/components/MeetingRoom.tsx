@@ -1320,7 +1320,12 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
       {/* 顶部信息栏 */}
       <header className="h-13 px-4 border-b border-white/10 bg-[#151922] flex items-center justify-between shrink-0 z-20">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          <img
+            src="/logo.png"
+            alt="TeamMeet"
+            className="w-7 h-7 rounded-lg object-cover shrink-0 ring-1 ring-white/10"
+          />
+          <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
           <span className="font-medium text-sm text-white truncate max-w-[160px] sm:max-w-[260px]">
             {roomTitle}
           </span>
