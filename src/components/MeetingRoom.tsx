@@ -35,6 +35,10 @@ import {
   X,
   AlertTriangle,
   LogIn,
+  Disc,
+  Square,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import VideoTile from "@/components/VideoTile";
 import {
@@ -101,6 +105,11 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [showLocalScreenPreview, setShowLocalScreenPreview] = useState(false);
+
+  // 本地录屏状态
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
 
   // 硬件设备列表
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
@@ -142,6 +151,10 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
   const sidePanelRef = useRef<SidePanelTab>("none");
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const hasAutoJoinedRef = useRef(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordStreamsRef = useRef<MediaStream[]>([]);
+  const recordAudioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
     sidePanelRef.current = sidePanel;
@@ -202,6 +215,163 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
     return () => clearInterval(timer);
   }, [stage]);
 
+  // 录屏计时器
+  useEffect(() => {
+    if (!isRecording) {
+      setRecordingSec(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setRecordingSec((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isRecording]);
+
+  /** 停止录屏并自动下载保存视频 */
+  const stopRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      try {
+        recorder.stop();
+      } catch {
+        // 忽略重复停止异常
+      }
+    }
+    recordStreamsRef.current.forEach((stream) => {
+      stream.getTracks().forEach((t) => t.stop());
+    });
+    recordStreamsRef.current = [];
+    if (recordAudioCtxRef.current) {
+      recordAudioCtxRef.current.close().catch(() => {});
+      recordAudioCtxRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+    setIsRecording(false);
+  }, []);
+
+  /** 开启/停止本地录屏（自动合并系统声音与麦克风，停止后下载到本地） */
+  const toggleRecording = useCallback(async () => {
+    if (isRecording) {
+      stopRecording();
+      showToast("录屏已停止，正在保存视频文件...");
+      return;
+    }
+
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getDisplayMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      showToast("当前浏览器不支持录屏功能，建议使用最新版 Chrome 或 Edge");
+      return;
+    }
+
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 } },
+        audio: true,
+      });
+
+      const streamsToClean: MediaStream[] = [displayStream];
+      const finalTracks: MediaStreamTrack[] = [...displayStream.getVideoTracks()];
+
+      // 尝试用 Web Audio 混音合并：屏幕系统声音（同事声音）+ 本人麦克风声音
+      let audioCtx: AudioContext | null = null;
+      try {
+        const displayAudioTracks = displayStream.getAudioTracks();
+        let micStream: MediaStream | null = null;
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          streamsToClean.push(micStream);
+        } catch {
+          // 无麦克风权限时跳过混音本地麦
+        }
+
+        if (displayAudioTracks.length > 0 && micStream && micStream.getAudioTracks().length > 0) {
+          audioCtx = new AudioContext();
+          const dest = audioCtx.createMediaStreamDestination();
+          audioCtx
+            .createMediaStreamSource(new MediaStream(displayAudioTracks))
+            .connect(dest);
+          audioCtx.createMediaStreamSource(micStream).connect(dest);
+          finalTracks.push(...dest.stream.getAudioTracks());
+        } else if (displayAudioTracks.length > 0) {
+          finalTracks.push(...displayAudioTracks);
+        } else if (micStream && micStream.getAudioTracks().length > 0) {
+          finalTracks.push(...micStream.getAudioTracks());
+        }
+      } catch {
+        // 音频混音失败则直接回退到原始系统音轨
+        finalTracks.push(...displayStream.getAudioTracks());
+      }
+
+      const combinedStream = new MediaStream(finalTracks);
+      const candidateMimeTypes = [
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+        "video/mp4",
+      ];
+      const mimeType =
+        candidateMimeTypes.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+
+      const recorder = mimeType
+        ? new MediaRecorder(combinedStream, { mimeType })
+        : new MediaRecorder(combinedStream);
+
+      recordChunksRef.current = [];
+      recordStreamsRef.current = streamsToClean;
+      recordAudioCtxRef.current = audioCtx;
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const chunks = recordChunksRef.current;
+        if (chunks.length > 0) {
+          const blob = new Blob(chunks, { type: mimeType || "video/webm" });
+          const url = URL.createObjectURL(blob);
+          const now = new Date();
+          const pad = (n: number) => String(n).padStart(2, "0");
+          const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(
+            now.getDate()
+          )}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+          const ext = mimeType.includes("mp4") ? "mp4" : "webm";
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `会议录屏_${normalizedCode}_${stamp}.${ext}`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          showToast(`录屏已保存到本地（${a.download}）`);
+        }
+        recordChunksRef.current = [];
+      };
+
+      // 监听用户点击浏览器原生的“停止共享”按钮
+      const videoTrack = displayStream.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.onended = () => {
+          stopRecording();
+        };
+      }
+
+      recorder.start(1000);
+      setIsRecording(true);
+      showToast("已开始录屏（如需录进同事声音，请选择共享标签页/屏幕时勾选“音频”）");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "";
+      if (!msg.includes("Permission denied") && !msg.includes("NotAllowedError")) {
+        showToast("启动录屏失败，请检查浏览器权限");
+      }
+    }
+  }, [isRecording, normalizedCode, showToast, stopRecording]);
+
   /** 停止屏幕共享 */
   const stopScreenShare = useCallback(async () => {
     try {
@@ -224,11 +394,13 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
       console.warn("停止屏幕共享时出现异常:", err);
     } finally {
       setIsScreenSharing(false);
+      setShowLocalScreenPreview(false);
     }
   }, []);
 
   /** 彻底释放本地音视频与客户端连接 */
   const cleanupAgora = useCallback(async () => {
+    stopRecording();
     await stopScreenShare();
 
     try {
@@ -1104,6 +1276,17 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
         </div>
 
         <div className="flex items-center gap-2">
+          {isRecording && (
+            <button
+              type="button"
+              onClick={toggleRecording}
+              title="点击停止录屏并保存"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-mono transition cursor-pointer"
+            >
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+              <span>REC {formatDuration(recordingSec)}</span>
+            </button>
+          )}
           {isMeHost && (
             <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs">
               <Crown className="w-3.5 h-3.5" />
@@ -1149,15 +1332,62 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
               {/* 主焦点画面（屏幕共享或置顶演讲者） */}
               <div className="flex-1 min-h-0">
                 {activeScreen ? (
-                  <VideoTile
-                    uid={activeScreen.uid}
-                    name={activeScreen.name}
-                    videoTrack={activeScreen.videoTrack}
-                    hasVideo={activeScreen.hasVideo}
-                    hasAudio={false}
-                    isLocal={activeScreen.isLocal}
-                    isScreenShare={true}
-                  />
+                  activeScreen.isLocal && !showLocalScreenPreview ? (
+                    <div className="w-full h-full rounded-xl bg-gradient-to-br from-[#181f2e] to-[#121620] border border-emerald-500/25 flex flex-col items-center justify-center p-6 text-center select-none">
+                      <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mb-4">
+                        <MonitorUp className="w-8 h-8 text-emerald-400" />
+                      </div>
+                      <div className="inline-flex items-center gap-2 mb-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <h2 className="text-lg font-semibold text-white">
+                          你正在共享屏幕
+                        </h2>
+                      </div>
+                      <p className="text-xs sm:text-sm text-gray-400 max-w-md mb-6 leading-relaxed">
+                        为避免画面无限套娃，已自动隐藏本地重复预览。其他参会者正在正常高清观看你的屏幕，你可以直接切到要演示的 PPT 或文档窗口。
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-3">
+                        <button
+                          type="button"
+                          onClick={toggleScreenShare}
+                          className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-medium flex items-center gap-2 transition cursor-pointer shadow-lg shadow-red-600/25"
+                        >
+                          <MonitorOff className="w-4 h-4" />
+                          <span>停止共享</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowLocalScreenPreview(true)}
+                          className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 text-sm flex items-center gap-2 transition cursor-pointer"
+                        >
+                          <Eye className="w-4 h-4" />
+                          <span>查看我的共享画面</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="relative w-full h-full">
+                      <VideoTile
+                        uid={activeScreen.uid}
+                        name={activeScreen.name}
+                        videoTrack={activeScreen.videoTrack}
+                        hasVideo={activeScreen.hasVideo}
+                        hasAudio={false}
+                        isLocal={activeScreen.isLocal}
+                        isScreenShare={true}
+                      />
+                      {activeScreen.isLocal && (
+                        <button
+                          type="button"
+                          onClick={() => setShowLocalScreenPreview(false)}
+                          className="absolute top-3 left-3 z-10 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 border border-white/15 text-xs text-gray-200 flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>隐藏预览（防套娃）</span>
+                        </button>
+                      )}
+                    </div>
+                  )
                 ) : (pinnedCamera || speakerFocus) ? (
                   <VideoTile
                     uid={(pinnedCamera || speakerFocus)!.uid}
@@ -1536,6 +1766,25 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
 
           <button
             type="button"
+            onClick={toggleRecording}
+            className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition cursor-pointer ${
+              isRecording
+                ? "bg-red-500/20 text-red-300 hover:bg-red-500/30"
+                : "hover:bg-white/10 text-gray-200"
+            }`}
+          >
+            {isRecording ? (
+              <Square className="w-5 h-5 fill-red-400 text-red-400" />
+            ) : (
+              <Disc className="w-5 h-5 text-red-400" />
+            )}
+            <span className="text-[11px] mt-0.5">
+              {isRecording ? "停止录屏" : "录屏"}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() =>
               setSidePanel((p) => (p === "participants" ? "none" : "participants"))
             }
@@ -1585,6 +1834,17 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
 
         {/* 右侧：离开/结束会议 */}
         <div className="flex items-center gap-2">
+          {isRecording && (
+            <button
+              type="button"
+              onClick={toggleRecording}
+              title="点击停止录屏并保存"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-mono transition cursor-pointer"
+            >
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+              <span>REC {formatDuration(recordingSec)}</span>
+            </button>
+          )}
           {isMeHost && (
             <button
               type="button"
