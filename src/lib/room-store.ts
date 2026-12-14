@@ -34,6 +34,7 @@ export interface RoomCommand {
 export interface RoomState {
   code: string; // 9 位纯数字会议码，例如 "382910445"
   title: string;
+  passcode?: string; // 4 位数字入会密码
   hostUid: number | null;
   createdAt: number;
   ended: boolean;
@@ -106,6 +107,28 @@ function pruneOldRooms(): void {
   }
 }
 
+/** 生成 4 位随机数字入会密码 */
+export function generatePasscode(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+/** 校验会议密码（若房间未设置密码则直接放行） */
+export function verifyRoomPasscode(
+  codeRaw: string,
+  passcodeRaw?: string
+): { ok: boolean; error?: string } {
+  const room = getRoom(codeRaw);
+  if (!room || !room.passcode) return { ok: true };
+  const input = String(passcodeRaw ?? "").replace(/\D/g, "");
+  if (!input) {
+    return { ok: false, error: "该会议已开启密码保护，请输入 4 位入会密码" };
+  }
+  if (input !== room.passcode) {
+    return { ok: false, error: "入会密码错误，请向会议发起人核对 4 位密码" };
+  }
+  return { ok: true };
+}
+
 export function createRoom(title?: string): RoomState {
   pruneOldRooms();
   const rooms = getRoomMap();
@@ -113,6 +136,7 @@ export function createRoom(title?: string): RoomState {
   const room: RoomState = {
     code,
     title: title?.trim() || "快速会议",
+    passcode: generatePasscode(),
     hostUid: null,
     createdAt: Date.now(),
     ended: false,

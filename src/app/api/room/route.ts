@@ -9,6 +9,7 @@ import {
   joinRoomParticipant,
   leaveRoomParticipant,
   normalizeRoomCode,
+  verifyRoomPasscode,
 } from "@/lib/room-store";
 
 /**
@@ -32,6 +33,7 @@ export async function GET(req: NextRequest) {
       exists: false,
       code,
       title: "团队会议",
+      requiresPasscode: false,
       hostUid: null,
       ended: false,
       participants: [],
@@ -69,10 +71,14 @@ export async function GET(req: NextRequest) {
       ? room.commands[room.commands.length - 1].id
       : sinceCmdId;
 
+  const isMember = uid > 0 && room.participants.has(uid);
+
   return NextResponse.json({
     exists: true,
     code: room.code,
     title: room.title,
+    requiresPasscode: Boolean(room.passcode),
+    passcode: isMember ? room.passcode : undefined,
     hostUid: room.hostUid,
     createdAt: room.createdAt,
     ended: room.ended,
@@ -100,6 +106,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         code: room.code,
         title: room.title,
+        passcode: room.passcode,
         createdAt: room.createdAt,
       });
     }
@@ -116,10 +123,18 @@ export async function POST(req: NextRequest) {
       if (!Number.isInteger(uid) || uid <= 0) {
         return NextResponse.json({ error: "无效 UID" }, { status: 400 });
       }
+      const check = verifyRoomPasscode(code, body.passcode);
+      if (!check.ok) {
+        return NextResponse.json(
+          { error: check.error, code: "INVALID_PASSCODE" },
+          { status: 403 }
+        );
+      }
       const room = joinRoomParticipant(code, uid, name, title);
       return NextResponse.json({
         code: room.code,
         title: room.title,
+        passcode: room.passcode,
         hostUid: room.hostUid,
         participants: Array.from(room.participants.values()),
         latestMsgId:

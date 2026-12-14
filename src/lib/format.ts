@@ -29,13 +29,22 @@ export function formatDuration(seconds: number): string {
 }
 
 /** 生成腾讯会议风格的邀请文案 */
-export function buildInviteText(title: string, code: string, url: string): string {
-  return [
+export function buildInviteText(
+  title: string,
+  code: string,
+  url: string,
+  passcode?: string
+): string {
+  const lines = [
     `邀请你参加内部视频会议`,
     `会议主题：${title || "团队会议"}`,
     `会议号：${formatRoomCode(code)}`,
-    `点击链接直接入会：${url}`,
-  ].join("\n");
+  ];
+  if (passcode) {
+    lines.push(`入会密码：${passcode}`);
+  }
+  lines.push(`点击链接直接入会：${url}`);
+  return lines.join("\n");
 }
 
 const AVATAR_COLORS = [

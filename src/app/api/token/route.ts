@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RtcRole, RtcTokenBuilder } from "agora-token";
-import { normalizeRoomCode } from "@/lib/room-store";
+import { normalizeRoomCode, verifyRoomPasscode } from "@/lib/room-store";
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,6 +19,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "无效的用户 UID" },
         { status: 400 }
+      );
+    }
+
+    // 校验 4 位入会密码（若房间启用了密码保护）
+    const check = verifyRoomPasscode(channel, body.passcode);
+    if (!check.ok) {
+      return NextResponse.json(
+        { error: check.error, code: "INVALID_PASSCODE" },
+        { status: 403 }
       );
     }
 

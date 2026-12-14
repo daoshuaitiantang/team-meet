@@ -39,6 +39,7 @@ import {
   Square,
   Eye,
   EyeOff,
+  Lock,
 } from "lucide-react";
 import VideoTile from "@/components/VideoTile";
 import {
@@ -96,6 +97,9 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
   const [endedReason, setEndedReason] = useState("你已离开会议");
   const [nickname, setNickname] = useState("");
   const [roomTitle, setRoomTitle] = useState("团队会议");
+  const [requiresPasscode, setRequiresPasscode] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState("");
+  const [roomPasscode, setRoomPasscode] = useState("");
   const [myUid, setMyUid] = useState<number>(0);
   const [hostUid, setHostUid] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -155,6 +159,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
   const recordChunksRef = useRef<Blob[]>([]);
   const recordStreamsRef = useRef<MediaStream[]>([]);
   const recordAudioCtxRef = useRef<AudioContext | null>(null);
+  const roomPasscodeRef = useRef("");
 
   useEffect(() => {
     sidePanelRef.current = sidePanel;
@@ -176,11 +181,14 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
     const savedName = localStorage.getItem("team_meet_nickname") || "";
     const rawPrefs = sessionStorage.getItem("team_meet_entry_prefs");
 
-    // 预查询房间标题
+    // 预查询房间标题与是否需要密码
     fetch(`/api/room?code=${normalizedCode}`)
       .then((r) => r.json())
       .then((data) => {
         if (data?.title) setRoomTitle(data.title);
+        if (typeof data?.requiresPasscode === "boolean") {
+          setRequiresPasscode(data.requiresPasscode);
+        }
       })
       .catch(() => {});
 
@@ -189,12 +197,23 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
         const prefs = JSON.parse(rawPrefs);
         sessionStorage.removeItem("team_meet_entry_prefs");
         const entryName = prefs.name || savedName || "参会者";
+        const entryPasscode = String(prefs.passcode || "");
         setNickname(entryName);
         setMicOn(Boolean(prefs.micOn));
         setCamOn(Boolean(prefs.camOn));
+        if (entryPasscode) {
+          setPasscodeInput(entryPasscode);
+          setRoomPasscode(entryPasscode);
+          roomPasscodeRef.current = entryPasscode;
+        }
         if (prefs.autoJoin && !hasAutoJoinedRef.current) {
           hasAutoJoinedRef.current = true;
-          void joinMeeting(entryName, Boolean(prefs.micOn), Boolean(prefs.camOn));
+          void joinMeeting(
+            entryName,
+            Boolean(prefs.micOn),
+            Boolean(prefs.camOn),
+            entryPasscode
+          );
         }
         return;
       } catch {
@@ -491,9 +510,11 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
   const joinMeeting = async (
     entryName: string,
     initialMic: boolean,
-    initialCam: boolean
+    initialCam: boolean,
+    entryPasscode?: string
   ) => {
     const finalName = entryName.trim() || "参会者";
+    const finalPasscode = (entryPasscode ?? passcodeInput).replace(/\D/g, "");
     localStorage.setItem("team_meet_nickname", finalName);
     setNickname(finalName);
     setErrorMsg("");
@@ -504,14 +525,21 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
     setMyUid(uid);
 
     try {
-      // 1. 请求服务端签发声网 Token
+      // 1. 请求服务端签发声网 Token（含 4 位入会密码校验）
       const tokenRes = await fetch("/api/token", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel: normalizedCode, uid }),
+        body: JSON.stringify({
+          channel: normalizedCode,
+          uid,
+          passcode: finalPasscode,
+        }),
       });
       const tokenData = await tokenRes.json();
       if (!tokenRes.ok) {
+        if (tokenData.code === "INVALID_PASSCODE") {
+          setRequiresPasscode(true);
+        }
         setErrorMsg(tokenData.error || "获取声网入会凭证失败");
         setStage("lobby");
         return;
@@ -662,11 +690,16 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
           code: normalizedCode,
           uid,
           name: finalName,
+          passcode: finalPasscode,
         }),
       });
       const roomData = await roomRes.json();
       if (roomRes.ok) {
         setRoomTitle(roomData.title || "团队会议");
+        if (roomData.passcode) {
+          setRoomPasscode(roomData.passcode);
+          roomPasscodeRef.current = roomData.passcode;
+        }
         setHostUid(roomData.hostUid);
         setParticipants(roomData.participants || []);
         lastMsgIdRef.current = 0; // 首次同步拉取历史聊天
@@ -869,7 +902,11 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
       const tokenRes = await fetch("/api/token", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel: normalizedCode, uid: screenUid }),
+        body: JSON.stringify({
+          channel: normalizedCode,
+          uid: screenUid,
+          passcode: roomPasscodeRef.current,
+        }),
       });
       const tokenData = await tokenRes.json();
       if (!tokenRes.ok) {
@@ -968,11 +1005,20 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
   /** 复制会议邀请信息 */
   const handleCopyInvite = async () => {
     const url = `${window.location.origin}/room/${normalizedCode}`;
-    const text = buildInviteText(roomTitle, normalizedCode, url);
+    const text = buildInviteText(
+      roomTitle,
+      normalizedCode,
+      url,
+      roomPasscode || undefined
+    );
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      showToast("已复制会议邀请（含会议码与直达链接），可直接粘贴到微信/钉钉/飞书");
+      showToast(
+        roomPasscode
+          ? `已复制会议邀请（含会议码、4位密码 ${roomPasscode} 与直达链接）`
+          : "已复制会议邀请（含会议码与直达链接），可直接粘贴到微信/钉钉/飞书"
+      );
       setTimeout(() => setCopied(false), 2500);
     } catch {
       showToast("复制失败，请手动复制浏览器地址栏链接");
@@ -1200,6 +1246,27 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
               />
             </div>
 
+            {requiresPasscode && (
+              <div>
+                <label className="flex items-center gap-1.5 text-xs text-amber-300 mb-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>4 位入会密码（必填）</span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  value={passcodeInput}
+                  onChange={(e) =>
+                    setPasscodeInput(e.target.value.replace(/\D/g, "").slice(0, 4))
+                  }
+                  placeholder="请输入发起人提供的 4 位数字密码"
+                  maxLength={4}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0f131a] border border-amber-500/40 text-white placeholder-gray-500 text-sm tracking-[0.35em] font-mono focus:outline-none focus:border-amber-400 transition"
+                />
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -1270,6 +1337,17 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
               <Copy className="w-3.5 h-3.5 text-gray-400" />
             )}
           </button>
+          {roomPasscode && (
+            <button
+              type="button"
+              onClick={handleCopyInvite}
+              title="点击复制包含密码的会议邀请"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-mono text-amber-300 transition cursor-pointer shrink-0"
+            >
+              <Lock className="w-3 h-3" />
+              <span>密码 {roomPasscode}</span>
+            </button>
+          )}
           <span className="hidden md:inline text-xs text-gray-400 font-mono">
             {formatDuration(elapsedSec)}
           </span>

@@ -31,11 +31,20 @@ export default function HomePage() {
     if (savedName) setNickname(savedName);
   }, []);
 
-  const persistPrefs = (name: string) => {
+  const persistPrefs = (
+    name: string,
+    options?: { autoJoin?: boolean; passcode?: string }
+  ) => {
     localStorage.setItem("team_meet_nickname", name);
     sessionStorage.setItem(
       "team_meet_entry_prefs",
-      JSON.stringify({ name, micOn, camOn, autoJoin: true })
+      JSON.stringify({
+        name,
+        micOn,
+        camOn,
+        autoJoin: options?.autoJoin ?? false,
+        passcode: options?.passcode || "",
+      })
     );
   };
 
@@ -59,7 +68,7 @@ export default function HomePage() {
         setError(data.error || "创建会议失败");
         return;
       }
-      persistPrefs(name);
+      persistPrefs(name, { autoJoin: true, passcode: data.passcode });
       router.push(`/room/${data.code}`);
     } catch {
       setError("网络请求失败，请检查服务是否正常运行");
@@ -78,7 +87,7 @@ export default function HomePage() {
       return;
     }
     const name = nickname.trim() || "参会者";
-    persistPrefs(name);
+    persistPrefs(name, { autoJoin: false });
     router.push(`/room/${cleanCode}`);
   };
 
