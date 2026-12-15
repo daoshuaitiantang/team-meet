@@ -40,6 +40,13 @@ import {
   Eye,
   EyeOff,
   Lock,
+  ShieldCheck,
+  UserPlus,
+  LogOut,
+  ChevronDown,
+  Signal,
+  Maximize,
+  Minimize,
 } from "lucide-react";
 import VideoTile from "@/components/VideoTile";
 import {
@@ -135,6 +142,11 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
   const [sidePanel, setSidePanel] = useState<SidePanelTab>("none");
   const [copied, setCopied] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [showMeetingDetail, setShowMeetingDetail] = useState(false);
+  const [showHostMenu, setShowHostMenu] = useState(false);
+  const [showEndMenu, setShowEndMenu] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [latestChatBubble, setLatestChatBubble] = useState<ChatMessage | null>(null);
 
   // 房间成员 & 聊天
   const [participants, setParticipants] = useState<ParticipantInfo[]>([]);
@@ -746,6 +758,11 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
             );
             if (nonSystem.length > 0) {
               setUnreadCount((c) => c + nonSystem.length);
+              const newest = nonSystem[nonSystem.length - 1];
+              setLatestChatBubble(newest);
+              setTimeout(() => {
+                setLatestChatBubble((prev) => (prev?.id === newest.id ? null : prev));
+              }, 5000);
             }
           } else {
             setTimeout(
@@ -1312,128 +1329,271 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
     );
   }
 
-  // ==================== 3. 会议室主界面 ====================
+  // ==================== 3. 会议室主界面（腾讯会议极简浅色风格） ====================
   const totalOnline = Math.max(cameraTiles.length, participants.length);
+  const isSingleTile = cameraTiles.length === 1 && !isSpotlightMode;
+
+  const toggleFullscreen = () => {
+    if (typeof document === "undefined") return;
+    if (!document.fullscreenElement) {
+      document.documentElement
+        .requestFullscreen?.()
+        .then(() => setIsFullscreen(true))
+        .catch(() => {});
+    } else {
+      document
+        .exitFullscreen?.()
+        .then(() => setIsFullscreen(false))
+        .catch(() => {});
+    }
+  };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#111318] overflow-hidden">
-      {/* 顶部信息栏 */}
-      <header className="h-13 px-4 border-b border-white/10 bg-[#151922] flex items-center justify-between shrink-0 z-20">
-        <div className="flex items-center gap-3 min-w-0">
-          <img
-            src="/logo.png"
-            alt="TeamMeet"
-            className="w-7 h-7 rounded-lg object-cover shrink-0 ring-1 ring-white/10"
-          />
-          <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-          <span className="font-medium text-sm text-white truncate max-w-[160px] sm:max-w-[260px]">
-            {roomTitle}
-          </span>
+    <div
+      onClick={() => {
+        setShowMeetingDetail(false);
+        setShowHostMenu(false);
+        setShowEndMenu(false);
+        setShowMicMenu(false);
+        setShowCamMenu(false);
+      }}
+      className="h-screen w-screen flex flex-col bg-white text-gray-800 overflow-hidden"
+    >
+      {/* 顶部极简白栏（对标腾讯会议） */}
+      <header className="h-12 px-4 border-b border-gray-200/80 bg-white flex items-center justify-between shrink-0 z-30">
+        {/* 左侧：Logo + 会议详情下拉 + 计时 + 绿色信号 */}
+        <div className="flex items-center gap-3 min-w-0 relative">
           <button
             type="button"
-            onClick={handleCopyInvite}
-            title="点击复制会议码与邀请链接"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-mono text-gray-200 transition cursor-pointer shrink-0"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowMeetingDetail((v) => !v);
+              setShowHostMenu(false);
+              setShowEndMenu(false);
+            }}
+            className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-gray-100 transition cursor-pointer shrink-0"
           >
-            <span>{formatRoomCode(normalizedCode)}</span>
-            {copied ? (
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-            ) : (
-              <Copy className="w-3.5 h-3.5 text-gray-400" />
-            )}
+            <img
+              src="/logo.png"
+              alt="TeamMeet"
+              className="w-6 h-6 rounded-md object-cover shrink-0"
+            />
+            <span className="text-sm font-medium text-gray-800">会议详情</span>
+            <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
           </button>
-          {roomPasscode && (
-            <button
-              type="button"
-              onClick={handleCopyInvite}
-              title="点击复制包含密码的会议邀请"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-mono text-amber-300 transition cursor-pointer shrink-0"
-            >
-              <Lock className="w-3 h-3" />
-              <span>密码 {roomPasscode}</span>
-            </button>
-          )}
-          <span className="hidden md:inline text-xs text-gray-400 font-mono">
+
+          <span className="text-xs text-gray-500 font-mono tabular-nums">
             {formatDuration(elapsedSec)}
           </span>
-        </div>
 
-        <div className="flex items-center gap-2">
+          <span title="网络连接良好" className="inline-flex items-center text-emerald-500">
+            <Signal className="w-4 h-4" />
+          </span>
+
           {isRecording && (
             <button
               type="button"
-              onClick={toggleRecording}
-              title="点击停止录屏并保存"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-mono transition cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                void toggleRecording();
+              }}
+              title="点击停止录制并保存"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-mono transition cursor-pointer"
             >
               <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
               <span>REC {formatDuration(recordingSec)}</span>
             </button>
           )}
-          {isMeHost && (
-            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs">
-              <Crown className="w-3.5 h-3.5" />
-              主持人
-            </span>
+
+          {/* 会议详情下拉卡片 */}
+          {showMeetingDetail && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute top-11 left-0 w-76 bg-white border border-gray-200 rounded-xl shadow-xl p-4 z-50 text-left space-y-3"
+            >
+              <div>
+                <div className="text-sm font-semibold text-gray-900 truncate">
+                  {roomTitle}
+                </div>
+                <div className="text-xs text-gray-400 mt-0.5">
+                  轻会 TeamMeet · 内部高清会议
+                </div>
+              </div>
+              <div className="space-y-1.5 text-xs border-t border-gray-100 pt-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-500">会议号</span>
+                  <span className="font-mono font-medium text-gray-800">
+                    {formatRoomCode(normalizedCode)}
+                  </span>
+                </div>
+                {roomPasscode && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-500">入会密码</span>
+                    <span className="font-mono font-semibold text-amber-600">
+                      {roomPasscode}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-500">在线人数</span>
+                  <span className="text-gray-800">{totalOnline} 人</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleCopyInvite();
+                  setShowMeetingDetail(false);
+                }}
+                className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>复制邀请信息（含密码与链接）</span>
+              </button>
+            </div>
           )}
+        </div>
+
+        {/* 右侧：布局切换 + 主持人工具 + 全屏 */}
+        <div className="flex items-center gap-1.5 relative">
           <button
             type="button"
             onClick={() => {
               setPinnedUid(null);
               setLayoutMode((m) => (m === "grid" ? "speaker" : "grid"));
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-gray-200 transition cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-gray-100 text-xs text-gray-700 transition cursor-pointer"
           >
             {layoutMode === "grid" ? (
               <>
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">演讲者视图</span>
+                <LayoutGrid className="w-4 h-4 text-gray-600" />
+                <span className="hidden sm:inline">宫格布局</span>
               </>
             ) : (
               <>
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">宫格视图</span>
+                <Maximize2 className="w-4 h-4 text-gray-600" />
+                <span className="hidden sm:inline">演讲者布局</span>
               </>
+            )}
+          </button>
+
+          {isMeHost && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowHostMenu((v) => !v);
+                  setShowMeetingDetail(false);
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-gray-100 text-xs text-gray-700 transition cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span className="hidden sm:inline">主持人工具</span>
+                <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+              </button>
+
+              {showHostMenu && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute top-10 right-0 w-44 bg-white border border-gray-200 rounded-xl shadow-xl p-1.5 z-50"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void sendHostCommand("mute_all");
+                      setShowHostMenu(false);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg hover:bg-gray-100 text-left text-xs text-gray-700 flex items-center gap-2 cursor-pointer"
+                  >
+                    <VolumeX className="w-3.5 h-3.5 text-amber-600" />
+                    <span>全员静音</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSidePanel("participants");
+                      setShowHostMenu(false);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg hover:bg-gray-100 text-left text-xs text-gray-700 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5 text-blue-600" />
+                    <span>管理参会成员</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title={isFullscreen ? "退出全屏" : "全屏显示"}
+            className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600 transition cursor-pointer"
+          >
+            {isFullscreen ? (
+              <Minimize className="w-4 h-4" />
+            ) : (
+              <Maximize className="w-4 h-4" />
             )}
           </button>
         </div>
       </header>
 
-      {/* 中间区域：视频画布 + 右侧抽屉 */}
-      <div className="flex-1 flex min-h-0 relative">
-        {/* Toast 提示 */}
+      {/* 中间区域：纯白视频画布 + 浅色右侧聊天/成员抽屉 */}
+      <div className="flex-1 flex min-h-0 relative bg-white">
+        {/* 顶部居中轻量白色浮条提示（贴合腾讯会议浮条质感） */}
         {toast && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-black/80 backdrop-blur-md border border-white/15 text-xs text-white shadow-xl">
-            {toast}
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-white border border-gray-200/90 text-xs text-gray-700 shadow-lg flex items-center gap-2">
+            <span>{toast}</span>
           </div>
         )}
 
+        {/* 未开聊天面板时的左下角新消息预览气泡 */}
+        {latestChatBubble && sidePanel !== "chat" && (
+          <button
+            type="button"
+            onClick={() => {
+              setLatestChatBubble(null);
+              setSidePanel("chat");
+            }}
+            className="absolute bottom-4 left-4 z-30 max-w-xs px-3.5 py-2.5 rounded-xl bg-white/95 hover:bg-gray-50 border border-gray-200 shadow-lg text-left transition cursor-pointer"
+          >
+            <div className="text-[11px] font-medium text-blue-600 mb-0.5">
+              {latestChatBubble.senderName} 发来消息
+            </div>
+            <div className="text-xs text-gray-700 line-clamp-2 break-words">
+              {latestChatBubble.content}
+            </div>
+          </button>
+        )}
+
         {/* 视频主区域 */}
-        <main className="flex-1 p-3 sm:p-4 min-w-0 min-h-0 flex flex-col">
+        <main className="flex-1 p-3 sm:p-5 min-w-0 min-h-0 flex flex-col">
           {isSpotlightMode ? (
             <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0">
               {/* 主焦点画面（屏幕共享或置顶演讲者） */}
               <div className="flex-1 min-h-0">
                 {activeScreen ? (
                   activeScreen.isLocal && !showLocalScreenPreview ? (
-                    <div className="w-full h-full rounded-xl bg-gradient-to-br from-[#181f2e] to-[#121620] border border-emerald-500/25 flex flex-col items-center justify-center p-6 text-center select-none">
-                      <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mb-4">
-                        <MonitorUp className="w-8 h-8 text-emerald-400" />
+                    <div className="w-full h-full rounded-2xl bg-[#F7F9FC] border border-emerald-200 flex flex-col items-center justify-center p-6 text-center select-none">
+                      <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-4">
+                        <MonitorUp className="w-8 h-8 text-emerald-600" />
                       </div>
                       <div className="inline-flex items-center gap-2 mb-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                        <h2 className="text-lg font-semibold text-white">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <h2 className="text-lg font-semibold text-gray-900">
                           你正在共享屏幕
                         </h2>
                       </div>
-                      <p className="text-xs sm:text-sm text-gray-400 max-w-md mb-6 leading-relaxed">
-                        为避免画面无限套娃，已自动隐藏本地重复预览。其他参会者正在正常高清观看你的屏幕，你可以直接切到要演示的 PPT 或文档窗口。
+                      <p className="text-xs sm:text-sm text-gray-500 max-w-md mb-6 leading-relaxed">
+                        已自动隐藏本地重复画面避免套娃。其他参会者正在高清观看你的屏幕，直接切到你要演示的 PPT 或文档即可。
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-3">
                         <button
                           type="button"
                           onClick={toggleScreenShare}
-                          className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-medium flex items-center gap-2 transition cursor-pointer shadow-lg shadow-red-600/25"
+                          className="px-5 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-medium flex items-center gap-2 transition cursor-pointer shadow-sm"
                         >
                           <MonitorOff className="w-4 h-4" />
                           <span>停止共享</span>
@@ -1441,10 +1601,10 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                         <button
                           type="button"
                           onClick={() => setShowLocalScreenPreview(true)}
-                          className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 text-sm flex items-center gap-2 transition cursor-pointer"
+                          className="px-4 py-2.5 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 text-sm flex items-center gap-2 transition cursor-pointer"
                         >
                           <Eye className="w-4 h-4" />
-                          <span>查看我的共享画面</span>
+                          <span>预览我的画面</span>
                         </button>
                       </div>
                     </div>
@@ -1463,7 +1623,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                         <button
                           type="button"
                           onClick={() => setShowLocalScreenPreview(false)}
-                          className="absolute top-3 left-3 z-10 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 border border-white/15 text-xs text-gray-200 flex items-center gap-1.5 transition cursor-pointer"
+                          className="absolute top-3 left-3 z-10 px-3 py-1.5 rounded-lg bg-white/90 hover:bg-white border border-gray-200 text-xs text-gray-800 shadow flex items-center gap-1.5 transition cursor-pointer"
                         >
                           <EyeOff className="w-3.5 h-3.5" />
                           <span>隐藏预览（防套娃）</span>
@@ -1494,7 +1654,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
               </div>
 
               {/* 侧边/底部小窗缩略图条 */}
-              <div className="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-y-auto lg:w-56 shrink-0 pb-1 lg:pb-0">
+              <div className="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-y-auto lg:w-52 shrink-0 pb-1 lg:pb-0">
                 {cameraTiles
                   .filter(
                     (tile) =>
@@ -1504,7 +1664,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                   .map((tile) => (
                     <div
                       key={tile.key}
-                      className="w-40 h-28 lg:w-full lg:h-36 shrink-0"
+                      className="w-36 h-26 lg:w-full lg:h-34 shrink-0"
                     >
                       <VideoTile
                         uid={tile.uid}
@@ -1523,7 +1683,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
               </div>
             </div>
           ) : (
-            /* 宫格视图 */
+            /* 宫格视图（1人时纯白居中极简，多人时浅灰清爽卡片） */
             <div
               className={`flex-1 grid ${gridColsClass} gap-3 min-h-0 auto-rows-fr`}
             >
@@ -1538,6 +1698,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                     isLocal={tile.isLocal}
                     isHost={tile.isHost}
                     isSpeaking={tile.isSpeaking}
+                    isSingle={isSingleTile}
                     onPin={() => setPinnedUid(tile.uid)}
                   />
                 </div>
@@ -1546,18 +1707,18 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
           )}
         </main>
 
-        {/* 右侧抽屉：成员管理 / 聊天室 */}
+        {/* 右侧浅色抽屉：成员管理 / 聊天室 */}
         {sidePanel !== "none" && (
-          <aside className="w-80 max-w-[85vw] border-l border-white/10 bg-[#151922] flex flex-col shrink-0 z-20">
-            <div className="h-12 px-4 border-b border-white/10 flex items-center justify-between">
-              <div className="flex items-center gap-4 text-sm font-medium">
+          <aside className="w-80 max-w-[85vw] border-l border-gray-200 bg-white flex flex-col shrink-0 z-20 shadow-sm">
+            <div className="h-12 px-4 border-b border-gray-200 flex items-center justify-between">
+              <div className="flex items-center gap-5 text-sm font-medium">
                 <button
                   type="button"
                   onClick={() => setSidePanel("participants")}
                   className={`py-3 border-b-2 transition cursor-pointer ${
                     sidePanel === "participants"
-                      ? "border-blue-500 text-white"
-                      : "border-transparent text-gray-400 hover:text-gray-200"
+                      ? "border-blue-600 text-blue-600"
+                      : "border-transparent text-gray-500 hover:text-gray-800"
                   }`}
                 >
                   成员 ({totalOnline})
@@ -1567,8 +1728,8 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                   onClick={() => setSidePanel("chat")}
                   className={`py-3 border-b-2 transition cursor-pointer ${
                     sidePanel === "chat"
-                      ? "border-blue-500 text-white"
-                      : "border-transparent text-gray-400 hover:text-gray-200"
+                      ? "border-blue-600 text-blue-600"
+                      : "border-transparent text-gray-500 hover:text-gray-800"
                   }`}
                 >
                   聊天
@@ -1577,7 +1738,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
               <button
                 type="button"
                 onClick={() => setSidePanel("none")}
-                className="p-1 text-gray-400 hover:text-white cursor-pointer"
+                className="p-1 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1586,19 +1747,19 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
             {sidePanel === "participants" ? (
               <div className="flex-1 flex flex-col min-h-0">
                 {isMeHost && (
-                  <div className="p-3 border-b border-white/10 flex gap-2">
+                  <div className="p-3 border-b border-gray-100 flex gap-2 bg-gray-50/70">
                     <button
                       type="button"
                       onClick={() => sendHostCommand("mute_all")}
-                      className="flex-1 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-gray-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      className="flex-1 py-2 rounded-lg bg-white hover:bg-gray-100 border border-gray-200 text-xs text-gray-700 flex items-center justify-center gap-1.5 transition cursor-pointer"
                     >
-                      <VolumeX className="w-3.5 h-3.5 text-amber-400" />
+                      <VolumeX className="w-3.5 h-3.5 text-amber-600" />
                       全员静音
                     </button>
                     <button
                       type="button"
                       onClick={handleCopyInvite}
-                      className="px-3 py-2 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-xs text-blue-300 transition cursor-pointer"
+                      className="px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs text-blue-600 font-medium transition cursor-pointer"
                     >
                       邀请
                     </button>
@@ -1609,25 +1770,29 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                   {cameraTiles.map((tile) => (
                     <div
                       key={tile.key}
-                      className="px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex items-center justify-between gap-2"
+                      className="px-3 py-2.5 rounded-xl bg-gray-50/80 border border-gray-100 flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-blue-600/30 text-blue-200 text-xs font-semibold flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold flex items-center justify-center shrink-0">
                           {tile.name.slice(0, 1).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-sm text-white truncate flex items-center gap-1.5">
+                          <div className="text-sm text-gray-800 truncate flex items-center gap-1.5 font-medium">
                             <span className="truncate">{tile.name}</span>
                             {tile.isLocal && (
-                              <span className="text-[10px] text-gray-400">(我)</span>
+                              <span className="text-[11px] text-gray-400 font-normal">
+                                (我)
+                              </span>
                             )}
                             {tile.isHost && (
-                              <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-600 font-medium shrink-0">
+                                主持人
+                              </span>
                             )}
                           </div>
                           <div className="text-[11px] text-gray-400">
                             {tile.hasAudio ? "已开麦" : "已静音"} ·{" "}
-                            {tile.hasVideo ? "已开视频" : "无视频"}
+                            {tile.hasVideo ? "已开视频" : "视频关闭"}
                           </div>
                         </div>
                       </div>
@@ -1638,7 +1803,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                             type="button"
                             title="静音该成员"
                             onClick={() => sendHostCommand("mute", tile.uid)}
-                            className="p-1.5 rounded-lg hover:bg-white/10 text-gray-400 hover:text-amber-400 transition cursor-pointer"
+                            className="p-1.5 rounded-lg hover:bg-gray-200/70 text-gray-500 hover:text-amber-600 transition cursor-pointer"
                           >
                             <MicOff className="w-3.5 h-3.5" />
                           </button>
@@ -1646,7 +1811,7 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                             type="button"
                             title="移出会议"
                             onClick={() => sendHostCommand("kick", tile.uid)}
-                            className="p-1.5 rounded-lg hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition cursor-pointer"
+                            className="p-1.5 rounded-lg hover:bg-red-50 text-gray-500 hover:text-red-600 transition cursor-pointer"
                           >
                             <UserX className="w-3.5 h-3.5" />
                           </button>
@@ -1657,19 +1822,19 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                 </div>
               </div>
             ) : (
-              /* 聊天标签页 */
-              <div className="flex-1 flex flex-col min-h-0">
-                <div className="flex-1 overflow-y-auto p-3 space-y-3">
+              /* 浅色清爽聊天标签页 */
+              <div className="flex-1 flex flex-col min-h-0 bg-[#F9FAFB]">
+                <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
                   {messages.length === 0 && (
-                    <div className="text-center text-xs text-gray-500 py-10">
-                      暂无聊天消息，发一条消息试试吧
+                    <div className="text-center text-xs text-gray-400 py-12">
+                      暂无聊天消息，发一条文字消息给参会同事吧
                     </div>
                   )}
                   {messages.map((msg) =>
                     msg.isSystem ? (
                       <div
                         key={msg.id}
-                        className="text-center text-[11px] text-gray-500 py-0.5"
+                        className="text-center text-[11px] text-gray-400 py-0.5"
                       >
                         {msg.content}
                       </div>
@@ -1684,10 +1849,10 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                           {msg.uid === myUid ? "我" : msg.senderName}
                         </span>
                         <div
-                          className={`px-3 py-2 rounded-xl text-xs leading-relaxed max-w-[85%] break-words ${
+                          className={`px-3 py-2 rounded-2xl text-xs leading-relaxed max-w-[85%] break-words shadow-2xs ${
                             msg.uid === myUid
-                              ? "bg-blue-600 text-white"
-                              : "bg-white/10 text-gray-100"
+                              ? "bg-blue-600 text-white rounded-tr-sm"
+                              : "bg-white text-gray-800 border border-gray-200/80 rounded-tl-sm"
                           }`}
                         >
                           {msg.content}
@@ -1700,19 +1865,19 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
 
                 <form
                   onSubmit={handleSendChat}
-                  className="p-3 border-t border-white/10 flex gap-2"
+                  className="p-3 bg-white border-t border-gray-200 flex gap-2"
                 >
                   <input
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="输入消息，回车发送..."
+                    placeholder="说点什么，回车发送..."
                     maxLength={500}
-                    className="flex-1 px-3 py-2 rounded-xl bg-[#0f131a] border border-white/10 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                    className="flex-1 px-3 py-2 rounded-xl bg-gray-100 border border-transparent text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:bg-white focus:border-blue-500 transition"
                   />
                   <button
                     type="submit"
-                    className="p-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white transition cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer flex items-center justify-center"
                   >
                     <Send className="w-4 h-4" />
                   </button>
@@ -1723,38 +1888,65 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
         )}
       </div>
 
-      {/* 底部腾讯会议风格控制栏 */}
-      <footer className="h-18 px-3 sm:px-6 border-t border-white/10 bg-[#151922] flex items-center justify-between shrink-0 z-20">
-        {/* 左侧：音视频控制与设备切换 */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* 麦克风按钮 + 切换菜单 */}
+      {/* 底部极简白底控制栏（对标腾讯会议：仅保留最核心实用按钮） */}
+      <footer className="h-17 px-3 sm:px-6 border-t border-gray-200/90 bg-white flex items-center justify-between shrink-0 z-30">
+        {/* 左下角：快捷聊天图标（呼应腾讯会议左下角气泡按钮） */}
+        <div className="hidden sm:flex items-center w-24">
+          <button
+            type="button"
+            onClick={() => setSidePanel((p) => (p === "chat" ? "none" : "chat"))}
+            title="打开/收起文字聊天"
+            className={`relative p-2.5 rounded-xl border transition cursor-pointer ${
+              sidePanel === "chat"
+                ? "bg-blue-50 border-blue-200 text-blue-600"
+                : "bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-600"
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center font-semibold">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* 中间居中：7 个精简核心控制按钮 */}
+        <div className="flex items-center justify-center gap-0.5 sm:gap-2 flex-1">
+          {/* 1. 静音 / 解除静音 */}
           <div className="relative flex items-center">
             <button
               type="button"
               onClick={toggleMic}
-              className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition cursor-pointer ${
+              className={`flex flex-col items-center justify-center px-2.5 sm:px-3 py-1.5 rounded-xl transition cursor-pointer ${
                 micOn
-                  ? "hover:bg-white/10 text-gray-100"
-                  : "bg-red-500/15 hover:bg-red-500/25 text-red-400"
+                  ? "hover:bg-gray-100 text-gray-700"
+                  : "hover:bg-red-50 text-red-500"
               }`}
             >
               {micOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
-              <span className="text-[11px] mt-0.5">{micOn ? "静音" : "解除静音"}</span>
+              <span className="text-[11px] mt-0.5 font-medium">
+                {micOn ? "静音" : "解除静音"}
+              </span>
             </button>
             {mics.length > 1 && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setShowMicMenu((v) => !v);
                   setShowCamMenu(false);
                 }}
-                className="p-1 text-gray-400 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer"
+                className="p-0.5 text-gray-400 hover:text-gray-700 rounded hover:bg-gray-100 cursor-pointer"
               >
                 <ChevronUp className="w-3.5 h-3.5" />
               </button>
             )}
             {showMicMenu && (
-              <div className="absolute bottom-14 left-0 w-60 bg-[#1e2433] border border-white/15 rounded-xl shadow-2xl p-1.5 z-40">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-14 left-0 w-60 bg-white border border-gray-200 rounded-xl shadow-xl p-1.5 z-50"
+              >
                 <div className="px-2.5 py-1 text-[11px] text-gray-400">
                   选择麦克风
                 </div>
@@ -1765,8 +1957,8 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                     onClick={() => switchMicDevice(m.deviceId)}
                     className={`w-full text-left px-2.5 py-2 rounded-lg text-xs truncate cursor-pointer ${
                       selectedMicId === m.deviceId
-                        ? "bg-blue-600/25 text-blue-300"
-                        : "text-gray-200 hover:bg-white/10"
+                        ? "bg-blue-50 text-blue-600 font-medium"
+                        : "text-gray-700 hover:bg-gray-100"
                     }`}
                   >
                     {m.label || "默认麦克风"}
@@ -1776,34 +1968,40 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
             )}
           </div>
 
-          {/* 摄像头按钮 + 切换菜单 */}
+          {/* 2. 开启视频 / 停止视频 */}
           <div className="relative flex items-center">
             <button
               type="button"
               onClick={toggleCam}
-              className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition cursor-pointer ${
+              className={`flex flex-col items-center justify-center px-2.5 sm:px-3 py-1.5 rounded-xl transition cursor-pointer ${
                 camOn
-                  ? "hover:bg-white/10 text-gray-100"
-                  : "bg-red-500/15 hover:bg-red-500/25 text-red-400"
+                  ? "hover:bg-gray-100 text-gray-700"
+                  : "hover:bg-red-50 text-red-500"
               }`}
             >
               {camOn ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
-              <span className="text-[11px] mt-0.5">{camOn ? "停止视频" : "开启视频"}</span>
+              <span className="text-[11px] mt-0.5 font-medium">
+                {camOn ? "停止视频" : "开启视频"}
+              </span>
             </button>
             {cams.length > 1 && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setShowCamMenu((v) => !v);
                   setShowMicMenu(false);
                 }}
-                className="p-1 text-gray-400 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer"
+                className="p-0.5 text-gray-400 hover:text-gray-700 rounded hover:bg-gray-100 cursor-pointer"
               >
                 <ChevronUp className="w-3.5 h-3.5" />
               </button>
             )}
             {showCamMenu && (
-              <div className="absolute bottom-14 left-0 w-60 bg-[#1e2433] border border-white/15 rounded-xl shadow-2xl p-1.5 z-40">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-14 left-0 w-60 bg-white border border-gray-200 rounded-xl shadow-xl p-1.5 z-50"
+              >
                 <div className="px-2.5 py-1 text-[11px] text-gray-400">
                   选择摄像头
                 </div>
@@ -1814,8 +2012,8 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
                     onClick={() => switchCamDevice(c.deviceId)}
                     className={`w-full text-left px-2.5 py-2 rounded-lg text-xs truncate cursor-pointer ${
                       selectedCamId === c.deviceId
-                        ? "bg-blue-600/25 text-blue-300"
-                        : "text-gray-200 hover:bg-white/10"
+                        ? "bg-blue-50 text-blue-600 font-medium"
+                        : "text-gray-700 hover:bg-gray-100"
                     }`}
                   >
                     {c.label || "默认摄像头"}
@@ -1824,17 +2022,15 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
               </div>
             )}
           </div>
-        </div>
 
-        {/* 中间：屏幕共享、成员、聊天、邀请 */}
-        <div className="flex items-center gap-1 sm:gap-2">
+          {/* 3. 共享屏幕（腾讯会议标志性翠绿图标） */}
           <button
             type="button"
             onClick={toggleScreenShare}
-            className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition cursor-pointer ${
+            className={`flex flex-col items-center justify-center px-2.5 sm:px-3 py-1.5 rounded-xl transition cursor-pointer ${
               isScreenSharing
-                ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-                : "hover:bg-white/10 text-emerald-400"
+                ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
+                : "hover:bg-gray-100 text-emerald-600"
             }`}
           >
             {isScreenSharing ? (
@@ -1842,109 +2038,126 @@ export default function MeetingRoom({ roomCode }: { roomCode: string }) {
             ) : (
               <MonitorUp className="w-5 h-5" />
             )}
-            <span className="text-[11px] mt-0.5">
+            <span className="text-[11px] mt-0.5 font-medium text-gray-700">
               {isScreenSharing ? "停止共享" : "共享屏幕"}
             </span>
           </button>
 
+          {/* 4. 邀请 */}
           <button
             type="button"
-            onClick={toggleRecording}
-            className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition cursor-pointer ${
-              isRecording
-                ? "bg-red-500/20 text-red-300 hover:bg-red-500/30"
-                : "hover:bg-white/10 text-gray-200"
-            }`}
+            onClick={handleCopyInvite}
+            className="flex flex-col items-center justify-center px-2.5 sm:px-3 py-1.5 rounded-xl hover:bg-gray-100 text-gray-700 transition cursor-pointer"
           >
-            {isRecording ? (
-              <Square className="w-5 h-5 fill-red-400 text-red-400" />
+            {copied ? (
+              <Check className="w-5 h-5 text-emerald-600" />
             ) : (
-              <Disc className="w-5 h-5 text-red-400" />
+              <UserPlus className="w-5 h-5" />
             )}
-            <span className="text-[11px] mt-0.5">
-              {isRecording ? "停止录屏" : "录屏"}
+            <span className="text-[11px] mt-0.5 font-medium">
+              {copied ? "已复制" : "邀请"}
             </span>
           </button>
 
+          {/* 5. 成员(N) */}
           <button
             type="button"
             onClick={() =>
               setSidePanel((p) => (p === "participants" ? "none" : "participants"))
             }
-            className={`relative flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition cursor-pointer ${
+            className={`flex flex-col items-center justify-center px-2.5 sm:px-3 py-1.5 rounded-xl transition cursor-pointer ${
               sidePanel === "participants"
-                ? "bg-blue-600/20 text-blue-300"
-                : "hover:bg-white/10 text-gray-200"
+                ? "bg-blue-50 text-blue-600"
+                : "hover:bg-gray-100 text-gray-700"
             }`}
           >
             <Users className="w-5 h-5" />
-            <span className="text-[11px] mt-0.5">成员({totalOnline})</span>
+            <span className="text-[11px] mt-0.5 font-medium">
+              成员({totalOnline})
+            </span>
           </button>
 
+          {/* 6. 聊天 */}
           <button
             type="button"
             onClick={() => setSidePanel((p) => (p === "chat" ? "none" : "chat"))}
-            className={`relative flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center px-2.5 sm:px-3 py-1.5 rounded-xl transition cursor-pointer ${
               sidePanel === "chat"
-                ? "bg-blue-600/20 text-blue-300"
-                : "hover:bg-white/10 text-gray-200"
+                ? "bg-blue-50 text-blue-600"
+                : "hover:bg-gray-100 text-gray-700"
             }`}
           >
             <MessageSquare className="w-5 h-5" />
-            <span className="text-[11px] mt-0.5">聊天</span>
+            <span className="text-[11px] mt-0.5 font-medium">聊天</span>
             {unreadCount > 0 && (
-              <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center font-semibold">
+              <span className="absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center font-semibold">
                 {unreadCount > 99 ? "99+" : unreadCount}
               </span>
             )}
           </button>
 
+          {/* 7. 录制 */}
           <button
             type="button"
-            onClick={handleCopyInvite}
-            className="hidden sm:flex flex-col items-center justify-center px-3 py-1.5 rounded-xl hover:bg-white/10 text-gray-200 transition cursor-pointer"
+            onClick={toggleRecording}
+            className={`flex flex-col items-center justify-center px-2.5 sm:px-3 py-1.5 rounded-xl transition cursor-pointer ${
+              isRecording
+                ? "bg-red-50 text-red-600 hover:bg-red-100"
+                : "hover:bg-gray-100 text-gray-700"
+            }`}
           >
-            {copied ? (
-              <Check className="w-5 h-5 text-emerald-400" />
+            {isRecording ? (
+              <Square className="w-5 h-5 fill-red-500 text-red-500" />
             ) : (
-              <Copy className="w-5 h-5" />
+              <Disc className="w-5 h-5" />
             )}
-            <span className="text-[11px] mt-0.5">
-              {copied ? "已复制" : "邀请"}
+            <span className="text-[11px] mt-0.5 font-medium">
+              {isRecording ? "停止录制" : "录制"}
             </span>
           </button>
         </div>
 
-        {/* 右侧：离开/结束会议 */}
-        <div className="flex items-center gap-2">
-          {isRecording && (
-            <button
-              type="button"
-              onClick={toggleRecording}
-              title="点击停止录屏并保存"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-mono transition cursor-pointer"
-            >
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-              <span>REC {formatDuration(recordingSec)}</span>
-            </button>
-          )}
-          {isMeHost && (
-            <button
-              type="button"
-              onClick={() => sendHostCommand("end_meeting")}
-              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-red-300 text-xs font-medium transition cursor-pointer"
-            >
-              结束会议
-            </button>
-          )}
+        {/* 右下角：精简单一红色“结束会议/离开会议”按钮 */}
+        <div className="relative flex items-center justify-end sm:w-24">
           <button
             type="button"
-            onClick={() => leaveMeeting("你已离开会议")}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs sm:text-sm font-medium transition cursor-pointer shadow-lg shadow-red-600/25"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isMeHost) {
+                setShowEndMenu((v) => !v);
+              } else {
+                void leaveMeeting("你已离开会议");
+              }
+            }}
+            className="flex flex-col items-center justify-center px-3 py-1.5 rounded-xl hover:bg-red-50 text-red-500 transition cursor-pointer"
           >
-            <PhoneOff className="w-4 h-4" />
-            <span>离开</span>
+            <LogOut className="w-5 h-5" />
+            <span className="text-[11px] mt-0.5 font-medium">
+              {isMeHost ? "结束会议" : "离开会议"}
+            </span>
           </button>
+
+          {showEndMenu && isMeHost && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute bottom-14 right-0 w-40 bg-white border border-gray-200 rounded-xl shadow-xl p-1.5 z-50 space-y-1"
+            >
+              <button
+                type="button"
+                onClick={() => void sendHostCommand("end_meeting")}
+                className="w-full py-2 px-3 rounded-lg bg-red-500 hover:bg-red-600 text-white text-xs font-medium transition cursor-pointer"
+              >
+                结束全员会议
+              </button>
+              <button
+                type="button"
+                onClick={() => void leaveMeeting("你已离开会议")}
+                className="w-full py-2 px-3 rounded-lg hover:bg-gray-100 text-gray-700 text-xs font-medium transition cursor-pointer"
+              >
+                仅自己离开
+              </button>
+            </div>
+          )}
         </div>
       </footer>
     </div>
